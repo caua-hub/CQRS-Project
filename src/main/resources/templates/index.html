@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="pt-BR" xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Axon Framework E-commerce Demo</title>
+    <link rel="stylesheet" th:href="@{/webjars/bootstrap/5.3.3/css/bootstrap.min.css}">
+    <style>
+        body { background: #fff; color: #30343b; font-size: 14px; }
+        .topbar { height: 48px; background: #303640; color: #f8f9fa; display:flex; align-items:center; padding:0 14px; font-size:16px; }
+        .page { max-width: 870px; margin: 43px auto 70px; }
+        .section-title { background:#b7e8ed; color:#bd3333; font-weight:700; padding:11px 9px; margin:0; }
+        .table { margin-bottom:0; }
+        .table th, .table td { padding:11px 10px; vertical-align:middle; }
+        .table thead th { font-weight:700; }
+        .order-btn { background:#ffbf00; border:1px solid #edb400; color:#594500; padding:6px 10px; border-radius:4px; }
+        .order-btn:hover { background:#eeb000; color:#443500; }
+        .orders-section { margin-top:44px; max-width:608px; }
+        .status { min-height:22px; margin-top:12px; }
+        @media(max-width:650px) { .page { margin:24px 12px; } .table { min-width:570px; } .table-wrap { overflow-x:auto; } .orders-section { max-width:100%; } }
+    </style>
+</head>
+<body>
+<header class="topbar">Axon Framework Ecomm Demo</header>
+<main class="page">
+    <section aria-labelledby="products-title">
+        <h1 id="products-title" class="section-title fs-6">Welcome to the Ecommerce Application</h1>
+        <div class="table-wrap">
+            <table class="table table-bordered" aria-label="Produtos disponíveis">
+                <thead><tr><th style="width:32%">Product</th><th style="width:15%">Price</th><th style="width:15%">Stock</th><th></th></tr></thead>
+                <tbody id="productsTable"><tr><td colspan="4" class="text-center text-muted">Carregando produtos...</td></tr></tbody>
+            </table>
+        </div>
+        <div id="feedback" class="status" role="status" aria-live="polite"></div>
+    </section>
+
+    <hr class="my-4" style="border-color:#e5e5e5">
+
+    <section class="orders-section" aria-labelledby="orders-title">
+        <h2 id="orders-title" class="section-title fs-6">List of Current Orders</h2>
+        <div class="table-wrap">
+            <table class="table table-bordered" aria-label="Pedidos realizados">
+                <thead><tr><th style="width:54%">Id</th><th>Number</th><th>Price</th><th>Product</th></tr></thead>
+                <tbody id="ordersTable"><tr><td colspan="4" class="text-center text-muted">Carregando pedidos...</td></tr></tbody>
+            </table>
+        </div>
+    </section>
+</main>
+<script th:src="@{/webjars/jquery/3.7.1/jquery.min.js}"></script>
+<script th:src="@{/webjars/bootstrap/5.3.3/js/bootstrap.bundle.min.js}"></script>
+<script>
+    let productsCache = [];
+
+    function money(value) {
+        return Number(value).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    }
+
+    function loadProducts() {
+        return $.getJSON('/products').done(function (products) {
+            productsCache = products || [];
+            const rows = productsCache.map(function (product) {
+                const unavailable = Number(product.stock) < 1;
+                return `<tr>
+                    <td>${$('<div>').text(product.description).html()}</td>
+                    <td>${money(product.price)}</td>
+                    <td>${product.stock}</td>
+                    <td><button class="order-btn" data-product-id="${$('<div>').text(product.id).html()}" ${unavailable ? 'disabled' : ''}>Order One Now!</button></td>
+                </tr>`;
+            }).join('');
+            $('#productsTable').html(rows || '<tr><td colspan="4" class="text-center text-muted">Nenhum produto cadastrado.</td></tr>');
+        }).fail(function () {
+            $('#productsTable').html('<tr><td colspan="4" class="text-danger">Não foi possível carregar os produtos.</td></tr>');
+        });
+    }
+
+    function loadOrders() {
+        return $.getJSON('/orders').done(function (orders) {
+            const rows = (orders || []).map(function (order) {
+                const product = productsCache.find(p => p.id === order.productId);
+                const productName = product ? product.description : order.productId;
+                return `<tr>
+                    <td class="text-break">${order.id}</td>
+                    <td>${order.number}</td>
+                    <td>${money(order.price)}</td>
+                    <td>${$('<div>').text(productName || '').html()}</td>
+                </tr>`;
+            }).join('');
+            $('#ordersTable').html(rows || '<tr><td colspan="4" class="text-center text-muted">Nenhum pedido realizado.</td></tr>');
+        }).fail(function () {
+            $('#ordersTable').html('<tr><td colspan="4" class="text-danger">Não foi possível carregar os pedidos.</td></tr>');
+        });
+    }
+
+    function refreshTables() {
+        loadProducts().always(loadOrders);
+    }
+
+
+    $(document).ready(function () {
+        refreshTables();
+
+        $('#productsTable').on('click', '.order-btn', function () {
+            const button = $(this);
+            const productId = String(button.attr('data-product-id'));
+
+            const product = productsCache.find(
+                p => String(p.id) === productId
+            );
+            if (!product || Number(product.stock) < 1) return;
+
+            button.prop('disabled', true).text('Processing...');
+            $('#feedback').removeClass('text-danger text-success').text('Enviando pedido...');
+
+            $.ajax({
+                url: '/CreateOrder',
+                method: 'POST',
+                contentType: 'application/json',
+                data: JSON.stringify({ productId: product.id, price: product.price, number: 1 })
+            }).done(function () {
+                $('#feedback').addClass('text-success').text('Pedido realizado com sucesso!');
+                // O Axon atualiza o read model por eventos; aguarda um instante e consulta novamente.
+                setTimeout(refreshTables, 350);
+            }).fail(function (xhr) {
+                const message = xhr.responseJSON && xhr.responseJSON.message ? xhr.responseJSON.message : 'Não foi possível realizar o pedido.';
+                $('#feedback').addClass('text-danger').text(message);
+                button.prop('disabled', false).text('Order One Now!');
+            });
+        });
+    });
+</script>
+</body>
+</html>
